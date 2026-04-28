@@ -1034,6 +1034,8 @@ async function startServer() {
       ['contact_phone', ''],
       ['contact_email', ''],
       ['timezone', 'Indian/Antananarivo'],
+      ['frais_admission', '0'],
+      ['forfait_consultation', '0'],
     ];
     const insSt = db.prepare('INSERT OR IGNORE INTO clinic_settings (key, value) VALUES (?, ?)');
     for (const row of defaultClinicSettings) insSt.run(...row);
@@ -1305,104 +1307,114 @@ async function startServer() {
     const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
     if (existing) return existing.id;
 
-    const fraisSetting = db.prepare("SELECT value FROM clinic_settings WHERE key = 'frais_admission'").get() as any;
-    const fraisAmount = fraisSetting ? Number(fraisSetting.value) : 0;
+    return db.transaction(() => {
+      const existingInTx = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+      if (existingInTx) return existingInTx.id;
 
-    const result = db.prepare(`
-      INSERT INTO factures (code_facture, patient_id, visit_id, statut, remise, montant_total_brut, montant_total_net, notes, date_facture, created_by, updated_by)
-      VALUES (?, ?, ?, 'brouillon', 0, 0, 0, ?, CURRENT_TIMESTAMP, ?, ?)
-    `).run(`FAC-${Date.now()}`, patientId, visitId, `Facture visite #${visitId}`, operatorId, operatorId);
+      const fraisSetting = db.prepare("SELECT value FROM clinic_settings WHERE key = 'frais_admission'").get() as any;
+      const fraisAmount = fraisSetting ? Number(fraisSetting.value) : 0;
+      const codeFac = `FAC-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 
-    const factureId = Number(result.lastInsertRowid);
+      const result = db.prepare(`
+        INSERT INTO factures (code_facture, patient_id, visit_id, statut, remise, montant_total_brut, montant_total_net, notes, date_facture, created_by, updated_by)
+        VALUES (?, ?, ?, 'brouillon', 0, 0, 0, ?, CURRENT_TIMESTAMP, ?, ?)
+      `).run(codeFac, patientId, visitId, `Facture visite #${visitId}`, operatorId, operatorId);
 
-    if (fraisAmount > 0) {
-      db.prepare(`
-        INSERT INTO facture_items (facture_id, type_ligne, description, quantite, prix_unitaire, montant_ligne)
-        VALUES (?, 'manuel', 'Frais d''admission', 1, ?, ?)
-      `).run(factureId, fraisAmount, fraisAmount);
-      recalculateInvoiceTotals(factureId);
-    }
+      const factureId = Number(result.lastInsertRowid);
 
-    logAudit('factures', factureId, 'CREATE', null, { visit_id: visitId }, 'INVOICE_CREATE_FROM_VISIT', operatorId);
-    return factureId;
+      if (fraisAmount > 0) {
+        db.prepare(`
+          INSERT INTO facture_items (facture_id, type_ligne, description, quantite, prix_unitaire, montant_ligne)
+          VALUES (?, 'manuel', 'Frais d''admission', 1, ?, ?)
+        `).run(factureId, fraisAmount, fraisAmount);
+        recalculateInvoiceTotals(factureId);
+      }
+
+      logAudit('factures', factureId, 'CREATE', null, { visit_id: visitId }, 'INVOICE_CREATE_FROM_VISIT', operatorId);
+      return factureId;
+    })();
   };
 
   const injectConsultationLines = (consultationId: number, operatorId: number): void => {
     const consultation = db.prepare('SELECT * FROM consultations WHERE id = ?').get(consultationId) as any;
     if (!consultation?.visit_id) return;
 
-    const visitId = consultation.visit_id;
-    const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
-    const factureId = existing ? existing.id : createVisitInvoice(visitId, consultation.patient_id, operatorId);
+    db.transaction(() => {
+      const visitId = consultation.visit_id;
+      const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+      const factureId = existing ? existing.id : createVisitInvoice(visitId, consultation.patient_id, operatorId);
 
-    const forfaitSetting = db.prepare("SELECT value FROM clinic_settings WHERE key = 'forfait_consultation'").get() as any;
-    const forfait = forfaitSetting ? Number(forfaitSetting.value) : 0;
+      const forfaitSetting = db.prepare("SELECT value FROM clinic_settings WHERE key = 'forfait_consultation'").get() as any;
+      const forfait = forfaitSetting ? Number(forfaitSetting.value) : 0;
 
-    if (forfait > 0) {
-      const forfaitExists = db.prepare(
-        "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'consultation_forfait' AND reference_id = ?"
-      ).get(factureId, consultationId);
-      if (!forfaitExists) {
-        db.prepare(`
-          INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
-          VALUES (?, 'acte', 'consultation_forfait', ?, 'Forfait consultation', 1, ?, ?)
-        `).run(factureId, consultationId, forfait, forfait);
+      if (forfait > 0) {
+        const forfaitExists = db.prepare(
+          "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'consultation_forfait' AND reference_id = ?"
+        ).get(factureId, consultationId);
+        if (!forfaitExists) {
+          db.prepare(`
+            INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
+            VALUES (?, 'acte', 'consultation_forfait', ?, 'Forfait consultation', 1, ?, ?)
+          `).run(factureId, consultationId, forfait, forfait);
+        }
       }
-    }
 
-    const actes = db.prepare(`
-      SELECT ca.*, a.nom as acte_nom
-      FROM consultation_actes ca
-      JOIN actes a ON a.id = ca.acte_id
-      WHERE ca.consultation_id = ?
-    `).all(consultationId) as any[];
+      const actes = db.prepare(`
+        SELECT ca.*, a.nom as acte_nom
+        FROM consultation_actes ca
+        JOIN actes a ON a.id = ca.acte_id
+        WHERE ca.consultation_id = ?
+      `).all(consultationId) as any[];
 
-    for (const acte of actes) {
-      const exists = db.prepare(
-        "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'consultation_acte' AND reference_id = ?"
-      ).get(factureId, acte.id);
-      if (!exists) {
-        db.prepare(`
-          INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
-          VALUES (?, 'acte', 'consultation_acte', ?, ?, ?, ?, ?)
-        `).run(factureId, acte.id, acte.acte_nom, acte.quantite, acte.prix_unitaire, acte.montant_total);
+      for (const acte of actes) {
+        const exists = db.prepare(
+          "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'consultation_acte' AND reference_id = ?"
+        ).get(factureId, acte.id);
+        if (!exists) {
+          db.prepare(`
+            INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
+            VALUES (?, 'acte', 'consultation_acte', ?, ?, ?, ?, ?)
+          `).run(factureId, acte.id, acte.acte_nom, acte.quantite, acte.prix_unitaire, acte.montant_total);
+        }
       }
-    }
 
-    recalculateInvoiceTotals(factureId);
+      recalculateInvoiceTotals(factureId);
+    })();
   };
 
   const injectDelivranceLines = (delivranceId: number, operatorId: number): void => {
     const delivrance = db.prepare('SELECT * FROM delivrances WHERE id = ?').get(delivranceId) as any;
     if (!delivrance?.visit_id) return;
 
-    const visitId = delivrance.visit_id;
-    const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
-    const factureId = existing ? existing.id : createVisitInvoice(visitId, delivrance.patient_id, operatorId);
+    db.transaction(() => {
+      const visitId = delivrance.visit_id;
+      const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+      const factureId = existing ? existing.id : createVisitInvoice(visitId, delivrance.patient_id, operatorId);
 
-    const items = db.prepare(`
-      SELECT di.*, m.nom as medicament_nom, m.prix_vente_defaut
-      FROM delivrance_items di
-      JOIN medicaments m ON m.id = di.medicament_id
-      WHERE di.delivrance_id = ?
-    `).all(delivranceId) as any[];
+      const items = db.prepare(`
+        SELECT di.*, m.nom as medicament_nom, m.prix_vente_defaut
+        FROM delivrance_items di
+        JOIN medicaments m ON m.id = di.medicament_id
+        WHERE di.delivrance_id = ?
+      `).all(delivranceId) as any[];
 
-    for (const item of items) {
-      const exists = db.prepare(
-        "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'delivrance_item' AND reference_id = ?"
-      ).get(factureId, item.id);
-      if (!exists) {
-        const prixUnitaire = Number(item.quantite) > 0
-          ? Number(item.montant_ligne) / Number(item.quantite)
-          : Number(item.prix_vente_defaut || 0);
-        db.prepare(`
-          INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
-          VALUES (?, 'medicament', 'delivrance_item', ?, ?, ?, ?, ?)
-        `).run(factureId, item.id, item.medicament_nom, item.quantite, prixUnitaire, item.montant_ligne);
+      for (const item of items) {
+        const exists = db.prepare(
+          "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'delivrance_item' AND reference_id = ?"
+        ).get(factureId, item.id);
+        if (!exists) {
+          const prixUnitaire = Number(item.quantite) > 0
+            ? Number(item.montant_ligne) / Number(item.quantite)
+            : Number(item.prix_vente_defaut || 0);
+          db.prepare(`
+            INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
+            VALUES (?, 'medicament', 'delivrance_item', ?, ?, ?, ?, ?)
+          `).run(factureId, item.id, item.medicament_nom, item.quantite, prixUnitaire, item.montant_ligne);
+        }
       }
-    }
 
-    recalculateInvoiceTotals(factureId);
+      recalculateInvoiceTotals(factureId);
+    })();
   };
 
   const buildInvoiceDetail = (factureId: number) => {
@@ -2221,6 +2233,8 @@ async function startServer() {
     'contact_phone',
     'contact_email',
     'timezone',
+    'frais_admission',
+    'forfait_consultation',
   ]);
   const defaultClinicSettingsMap: Record<string, string> = {
     clinic_name: 'Gestion Clinic',
@@ -2230,6 +2244,8 @@ async function startServer() {
     contact_phone: '',
     contact_email: '',
     timezone: 'Indian/Antananarivo',
+    frais_admission: '0',
+    forfait_consultation: '0',
   };
 
   app.get('/api/settings', (req, res) => {
