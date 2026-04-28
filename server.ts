@@ -2549,6 +2549,61 @@ async function startServer() {
     }
   });
 
+  app.get('/api/visits/billing', (req, res) => {
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const dateFrom = (req.query.date_from as string) || (req.query.date as string) || today;
+      const dateTo = (req.query.date_to as string) || (req.query.date as string) || today;
+      const q = ((req.query.q as string) || '').trim().toLowerCase();
+      const statutFacture = (req.query.statut_facture as string) || '';
+
+      const rows = db.prepare(`
+        SELECT
+          v.id as visit_id,
+          v.code_visite,
+          v.arrival_at,
+          v.departure_at,
+          v.statut as statut_visite,
+          p.id as patient_id,
+          p.nom as patient_nom,
+          p.prenom as patient_prenom,
+          f.id as facture_id,
+          f.code_facture,
+          f.statut as statut_facture,
+          COALESCE(f.montant_total_net, 0) as montant_total_net,
+          COALESCE((SELECT SUM(pay.montant) FROM paiements pay WHERE pay.facture_id = f.id), 0) as montant_paye,
+          (SELECT COUNT(*) FROM facture_items fi WHERE fi.facture_id = f.id) as nb_lignes
+        FROM visites v
+        JOIN patients p ON p.id = v.patient_id
+        LEFT JOIN factures f ON f.visit_id = v.id
+        WHERE DATE(v.arrival_at) BETWEEN ? AND ?
+        ORDER BY v.arrival_at DESC
+      `).all(dateFrom, dateTo) as any[];
+
+      let filtered = rows;
+      if (q) {
+        filtered = filtered.filter((r: any) =>
+          (r.code_visite || '').toLowerCase().includes(q) ||
+          (r.patient_nom || '').toLowerCase().includes(q) ||
+          (r.patient_prenom || '').toLowerCase().includes(q) ||
+          (r.code_facture || '').toLowerCase().includes(q)
+        );
+      }
+      if (statutFacture) {
+        filtered = filtered.filter((r: any) => r.statut_facture === statutFacture);
+      }
+
+      res.json(filtered.map((r: any) => ({
+        ...r,
+        solde_restant: Math.max(Number(r.montant_total_net || 0) - Number(r.montant_paye || 0), 0),
+        has_alert: !!r.departure_at && (Number(r.montant_total_net || 0) - Number(r.montant_paye || 0)) > 0,
+      })));
+    } catch (e: any) {
+      console.error(e);
+      res.status(500).json({ error: 'DB_ERROR' });
+    }
+  });
+
   app.get('/api/visits/:id', (req, res) => {
     const detail = buildVisitDetail(Number(req.params.id));
     if (!detail) return res.status(404).json({ error: 'NOT_FOUND' });
