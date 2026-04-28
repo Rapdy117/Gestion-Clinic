@@ -4239,6 +4239,16 @@ async function startServer() {
         id
       );
       
+      // Injection des lignes de facturation si la consultation vient d'être validée
+      const updatedStatus = req.body.statut ?? old.statut;
+      if (old.statut !== 'validee' && updatedStatus === 'validee') {
+        try {
+          injectConsultationLines(Number(req.params.id), operator?.id || 1);
+        } catch (err: any) {
+          console.error(`[billing] injectConsultationLines failed for consultation ${req.params.id}:`, err?.message);
+        }
+      }
+
       logAudit('consultations', Number(id), 'UPDATE', old, req.body, 'CONSULTATION_UPDATE', operator?.id || 1);
       res.json({ success: true });
     } catch (e: any) {
