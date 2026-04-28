@@ -352,6 +352,8 @@ async function startServer() {
       valid_until TEXT,
       notes TEXT,
       date_prescription DATETIME DEFAULT CURRENT_TIMESTAMP,
+      date_debut TEXT,
+      date_fin TEXT,
       created_by INTEGER,
       updated_by INTEGER,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -379,6 +381,8 @@ async function startServer() {
       dose_max_journaliere TEXT,
       substitution_autorisee INTEGER DEFAULT 1,
       statut_ligne TEXT CHECK(statut_ligne IN ('active','stopped','dispensed','annulee')) NOT NULL DEFAULT 'active',
+      acte_id INTEGER,
+      planification TEXT,
       equivalence_medicament_id INTEGER,
       annulation_motif TEXT,
       equivalence_motif TEXT,
@@ -673,6 +677,7 @@ async function startServer() {
   addColumnIfNotExists('users', 'display_name', 'TEXT');
   addColumnIfNotExists('users', 'initiales', 'TEXT');
   addColumnIfNotExists('users', 'titre_affiche', 'TEXT');
+  addColumnIfNotExists('audit_logs', 'action_reason', 'TEXT DEFAULT \'User Action\'');
   addColumnIfNotExists('users', 'statut', 'TEXT DEFAULT \'actif\'');
   addColumnIfNotExists('users', 'services_autorises', 'TEXT');
   addColumnIfNotExists('users', 'is_operator', 'INTEGER DEFAULT 1');
@@ -743,6 +748,10 @@ async function startServer() {
   addColumnIfNotExists('prescription_items', 'dose_max_journaliere', 'TEXT');
   addColumnIfNotExists('prescription_items', 'substitution_autorisee', 'INTEGER DEFAULT 1');
   addColumnIfNotExists('prescription_items', 'statut_ligne', 'TEXT DEFAULT \'active\'');
+  addColumnIfNotExists('prescription_items', 'acte_id', 'INTEGER');
+  addColumnIfNotExists('prescription_items', 'planification', 'TEXT');
+  addColumnIfNotExists('prescriptions', 'date_debut', 'TEXT');
+  addColumnIfNotExists('prescriptions', 'date_fin', 'TEXT');
 
   // --- notifications : colonnes requises avant index (anciennes BDD souvent sans `lu`) ---
   const ensureNotificationSchema = () => {
@@ -1292,6 +1301,110 @@ async function startServer() {
     return { brut, net };
   };
 
+  const createVisitInvoice = (visitId: number, patientId: number, operatorId: number): number => {
+    const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+    if (existing) return existing.id;
+
+    const fraisSetting = db.prepare("SELECT value FROM clinic_settings WHERE key = 'frais_admission'").get() as any;
+    const fraisAmount = fraisSetting ? Number(fraisSetting.value) : 0;
+
+    const result = db.prepare(`
+      INSERT INTO factures (code_facture, patient_id, visit_id, statut, remise, montant_total_brut, montant_total_net, notes, date_facture, created_by, updated_by)
+      VALUES (?, ?, ?, 'brouillon', 0, 0, 0, ?, CURRENT_TIMESTAMP, ?, ?)
+    `).run(`FAC-${Date.now()}`, patientId, visitId, `Facture visite #${visitId}`, operatorId, operatorId);
+
+    const factureId = Number(result.lastInsertRowid);
+
+    if (fraisAmount > 0) {
+      db.prepare(`
+        INSERT INTO facture_items (facture_id, type_ligne, description, quantite, prix_unitaire, montant_ligne)
+        VALUES (?, 'manuel', 'Frais d''admission', 1, ?, ?)
+      `).run(factureId, fraisAmount, fraisAmount);
+      recalculateInvoiceTotals(factureId);
+    }
+
+    logAudit('factures', factureId, 'CREATE', null, { visit_id: visitId }, 'INVOICE_CREATE_FROM_VISIT', operatorId);
+    return factureId;
+  };
+
+  const injectConsultationLines = (consultationId: number, operatorId: number): void => {
+    const consultation = db.prepare('SELECT * FROM consultations WHERE id = ?').get(consultationId) as any;
+    if (!consultation?.visit_id) return;
+
+    const visitId = consultation.visit_id;
+    const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+    const factureId = existing ? existing.id : createVisitInvoice(visitId, consultation.patient_id, operatorId);
+
+    const forfaitSetting = db.prepare("SELECT value FROM clinic_settings WHERE key = 'forfait_consultation'").get() as any;
+    const forfait = forfaitSetting ? Number(forfaitSetting.value) : 0;
+
+    if (forfait > 0) {
+      const forfaitExists = db.prepare(
+        "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'consultation_forfait' AND reference_id = ?"
+      ).get(factureId, consultationId);
+      if (!forfaitExists) {
+        db.prepare(`
+          INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
+          VALUES (?, 'acte', 'consultation_forfait', ?, 'Forfait consultation', 1, ?, ?)
+        `).run(factureId, consultationId, forfait, forfait);
+      }
+    }
+
+    const actes = db.prepare(`
+      SELECT ca.*, a.nom as acte_nom
+      FROM consultation_actes ca
+      JOIN actes a ON a.id = ca.acte_id
+      WHERE ca.consultation_id = ?
+    `).all(consultationId) as any[];
+
+    for (const acte of actes) {
+      const exists = db.prepare(
+        "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'consultation_acte' AND reference_id = ?"
+      ).get(factureId, acte.id);
+      if (!exists) {
+        db.prepare(`
+          INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
+          VALUES (?, 'acte', 'consultation_acte', ?, ?, ?, ?, ?)
+        `).run(factureId, acte.id, acte.acte_nom, acte.quantite, acte.prix_unitaire, acte.montant_total);
+      }
+    }
+
+    recalculateInvoiceTotals(factureId);
+  };
+
+  const injectDelivranceLines = (delivranceId: number, operatorId: number): void => {
+    const delivrance = db.prepare('SELECT * FROM delivrances WHERE id = ?').get(delivranceId) as any;
+    if (!delivrance?.visit_id) return;
+
+    const visitId = delivrance.visit_id;
+    const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+    const factureId = existing ? existing.id : createVisitInvoice(visitId, delivrance.patient_id, operatorId);
+
+    const items = db.prepare(`
+      SELECT di.*, m.nom as medicament_nom, m.prix_vente_defaut
+      FROM delivrance_items di
+      JOIN medicaments m ON m.id = di.medicament_id
+      WHERE di.delivrance_id = ?
+    `).all(delivranceId) as any[];
+
+    for (const item of items) {
+      const exists = db.prepare(
+        "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'delivrance_item' AND reference_id = ?"
+      ).get(factureId, item.id);
+      if (!exists) {
+        const prixUnitaire = Number(item.quantite) > 0
+          ? Number(item.montant_ligne) / Number(item.quantite)
+          : Number(item.prix_vente_defaut || 0);
+        db.prepare(`
+          INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
+          VALUES (?, 'medicament', 'delivrance_item', ?, ?, ?, ?, ?)
+        `).run(factureId, item.id, item.medicament_nom, item.quantite, prixUnitaire, item.montant_ligne);
+      }
+    }
+
+    recalculateInvoiceTotals(factureId);
+  };
+
   const buildInvoiceDetail = (factureId: number) => {
     const invoice = db.prepare(`
       SELECT
@@ -1836,7 +1949,7 @@ async function startServer() {
           COALESCE(m.presentation, m.unite_detail, '') as unite,
           COALESCE(m.prix_labo, m.prix_achat_reference, 0) as prix_labo,
           COALESCE(m.prix_vente_defaut, 0) as prix_cmmi,
-          COALESCE(m.stock_disponible, m.stock_actuel, 0) as restant,
+          COALESCE((SELECT SUM(CASE WHEN sm.type_mouvement = 'entree' THEN sm.quantite_unites_equivalent ELSE -sm.quantite_unites_equivalent END) FROM stock_mouvements sm WHERE sm.medicament_id = m.id), 0) as restant,
           SUM(vi.quantite) as qte_vendu,
           SUM(vi.quantite * vi.prix_unitaire) as montant
         FROM vente_items vi
@@ -2805,9 +2918,13 @@ async function startServer() {
     const operator = requireRoles(req, res, ['medecin']);
     if (!operator) return;
     try {
-      const consultation = req.body.consultation_id
-        ? db.prepare('SELECT * FROM consultations WHERE id = ?').get(req.body.consultation_id)
-        : null;
+      if (!req.body.consultation_id) {
+        return res.status(400).json({ error: 'CONSULTATION_REQUIRED' });
+      }
+      const consultation = db.prepare('SELECT * FROM consultations WHERE id = ?').get(req.body.consultation_id);
+      if (!consultation) {
+        return res.status(404).json({ error: 'CONSULTATION_NOT_FOUND' });
+      }
       const patientId = req.body.patient_id || (consultation as any)?.patient_id;
       if (!patientId) return res.status(400).json({ error: 'PATIENT_REQUIRED' });
       const nextStatut = req.body.statut || 'brouillon';
