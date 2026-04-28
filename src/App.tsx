@@ -9,7 +9,6 @@ import { Admissions } from './pages/Admissions';
 import { Appointments } from './pages/Appointments';
 import { Consultations } from './pages/Consultations';
 import { Prescriptions } from './pages/Prescriptions';
-import { Sales } from './pages/Sales';
 import { Pharmacie } from './pages/Pharmacie';
 import { Deliveries } from './pages/Deliveries';
 import { Billing } from './pages/Billing';
@@ -19,8 +18,6 @@ import { Users } from './pages/Users';
 import { Acts } from './pages/Acts';
 import { Medicaments } from './pages/Medicaments';
 import { Suppliers } from './pages/Suppliers';
-import { Purchases } from './pages/Purchases';
-import { Stock } from './pages/Stock';
 import { Reports } from './pages/Reports';
 import { Audit } from './pages/Audit';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -42,7 +39,6 @@ export default function App() {
                 <Route path="/appointments" element={<Appointments />} />
                 <Route path="/consultations" element={<Consultations />} />
                 <Route path="/prescriptions" element={<Prescriptions />} />
-                <Route path="/sales" element={<Sales />} />
                 <Route path="/pharmacie" element={<Pharmacie />} />
                 <Route path="/deliveries" element={<Deliveries />} />
                 <Route path="/billing" element={<Billing />} />
@@ -52,8 +48,6 @@ export default function App() {
                 <Route path="/acts" element={<Acts />} />
                 <Route path="/medicaments" element={<Medicaments />} />
                 <Route path="/suppliers" element={<Suppliers />} />
-                <Route path="/purchases" element={<Purchases />} />
-                <Route path="/stock" element={<Stock />} />
                 <Route path="/reports" element={<Reports />} />
                 <Route path="/audit" element={<Audit />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
