@@ -2535,7 +2535,11 @@ async function startServer() {
         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)
       `).run(`VIS-${Date.now()}`, patient_id, mode_entree || 'walk_in', priorite || 'routine', accueil?.id || null, notes || null, operator.id, operator.id);
       const visitId = Number(result.lastInsertRowid);
-      createVisitInvoice(visitId, Number(patient_id), operator.id);
+      try {
+        createVisitInvoice(visitId, Number(patient_id), operator.id);
+      } catch (invoiceErr: any) {
+        console.error(`[billing] Failed to create invoice for visit ${visitId}:`, invoiceErr?.message);
+      }
       if (accueil?.id) createServiceTicket(visitId, accueil.id, operator.id, null, 'Admission accueil');
       notify('visit', `Nouvelle visite active #${visitId}`, 'visites', visitId, operator.id);
       logAudit('visites', visitId, 'CREATE', null, req.body, 'VISIT_CREATE', operator.id);
