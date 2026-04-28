@@ -3733,6 +3733,11 @@ async function startServer() {
       );
       if ((req.body.statut || 'brouillon') === 'validee') {
         applyDeliveryStock(Number(result.lastInsertRowid), operator.id);
+        try {
+          injectDelivranceLines(Number(result.lastInsertRowid), operator.id);
+        } catch (err: any) {
+          console.error(`[billing] injectDelivranceLines failed for new delivrance:`, err?.message);
+        }
       }
       logAudit('delivrances', Number(result.lastInsertRowid), 'CREATE', null, req.body, 'DELIVERY_CREATE', operator.id);
       res.json({ id: result.lastInsertRowid });
@@ -3796,6 +3801,11 @@ async function startServer() {
       );
       if (old.statut !== 'validee' && newStatus === 'validee') {
         applyDeliveryStock(Number(req.params.id), operator.id);
+        try {
+          injectDelivranceLines(Number(req.params.id), operator.id);
+        } catch (err: any) {
+          console.error(`[billing] injectDelivranceLines failed for delivrance ${req.params.id}:`, err?.message);
+        }
       }
       logAudit('delivrances', Number(req.params.id), 'UPDATE', old, req.body, 'DELIVERY_UPDATE', operator.id);
       res.json({ success: true });
