@@ -1811,7 +1811,12 @@ async function startServer() {
   // ── PHARMACIE: ventes par jour ──────────────────────────────
   app.get('/api/pharmacie/ventes-jour', (req, res) => {
     try {
+      const operator = requireRoles(req, res, ['admin', 'pharmacien', 'superviseur', 'medecin']);
+      if (!operator) return;
       const { date } = req.query as { date?: string };
+      if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return res.status(400).json({ error: 'Format date invalide (YYYY-MM-DD)' });
+      }
       if (!date) {
         // Liste des dates ayant des ventes (non annulées)
         const rows = db.prepare(`
@@ -1864,8 +1869,10 @@ async function startServer() {
   // ── PHARMACIE: historique ventes d'un médicament ────────────
   app.get('/api/pharmacie/ventes-medicament', (req, res) => {
     try {
+      const operator = requireRoles(req, res, ['admin', 'pharmacien', 'superviseur', 'medecin']);
+      if (!operator) return;
       const { nom } = req.query as { nom?: string };
-      if (!nom) return res.status(400).json({ error: 'Paramètre nom requis' });
+      if (!nom || !nom.trim()) return res.status(400).json({ error: 'Paramètre nom requis' });
       const rows = db.prepare(`
         SELECT
           date(v.date_vente) as date,
