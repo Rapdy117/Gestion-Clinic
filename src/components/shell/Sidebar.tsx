@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Activity,
   Bell,
-  Boxes,
   Briefcase,
   CalendarClock,
   ChevronDown,
@@ -86,7 +85,6 @@ export const Sidebar = () => {
             { nameKey: 'users', path: '/users', icon: Shield },
             { nameKey: 'acts', path: '/acts', icon: ClipboardList },
             { nameKey: 'suppliers', path: '/suppliers', icon: Truck },
-            { nameKey: 'purchases', path: '/purchases', icon: Boxes },
             { nameKey: 'billing', path: '/billing', icon: ReceiptText },
             { nameKey: 'reports', path: '/reports', icon: FileBarChart2 },
             { nameKey: 'audit', path: '/audit', icon: Database },
