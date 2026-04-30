@@ -4519,6 +4519,34 @@ async function startServer() {
     }
   });
 
+  app.put('/api/factures/:id/annuler', (req, res) => {
+    const operator = requireRoles(req, res, ['caissier', 'superviseur', 'admin']);
+    if (!operator) return;
+    try {
+      const facture = db.prepare('SELECT * FROM factures WHERE id = ?').get(req.params.id) as any;
+      if (!facture) return res.status(404).json({ error: 'NOT_FOUND' });
+      if (facture.statut === 'payee') return res.status(400).json({ error: 'ALREADY_PAID' });
+      if (facture.statut === 'annulee') return res.status(400).json({ error: 'ALREADY_CANCELLED' });
+
+      const paid = db.prepare('SELECT COALESCE(SUM(montant),0) as t FROM paiements WHERE facture_id = ?').get(req.params.id) as any;
+      if (Number(paid.t) > 0) return res.status(400).json({ error: 'HAS_PAYMENTS' });
+
+      const motif = String(req.body?.motif || '').trim();
+      if (!motif) return res.status(400).json({ error: 'MOTIF_REQUIRED' });
+
+      db.prepare(`
+        UPDATE factures
+        SET statut = 'annulee', notes = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(`[ANNULÉ] ${motif}`, operator.id, req.params.id);
+
+      logAudit('factures', Number(req.params.id), 'UPDATE', facture, { statut: 'annulee', motif }, 'INVOICE_CANCEL', operator.id);
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   app.put('/api/factures/:id', (req, res) => {
     try {
       const operator = getOperator(req);
@@ -4688,6 +4716,123 @@ async function startServer() {
       logAudit('paiements', Number(result.lastInsertRowid), 'CREATE', null, req.body, 'PAYMENT_CREATE', operator.id);
       notify('payment', `Paiement enregistré sur facture #${req.body.facture_id}`, 'factures', Number(req.body.facture_id), operator.id);
       res.json({ id: result.lastInsertRowid, ...state });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/paiements/:id/recu', (req, res) => {
+    try {
+      const paiement = db.prepare(`
+        SELECT pay.*, f.code_facture, f.montant_total_net, f.statut as facture_statut,
+               p.nom as patient_nom, p.prenom as patient_prenom,
+               v.code_visite
+        FROM paiements pay
+        JOIN factures f ON f.id = pay.facture_id
+        JOIN patients p ON p.id = f.patient_id
+        LEFT JOIN visites v ON v.id = f.visit_id
+        WHERE pay.id = ?
+      `).get(req.params.id) as any;
+
+      if (!paiement) return res.status(404).json({ error: 'NOT_FOUND' });
+
+      const clinicName = (db.prepare("SELECT value FROM clinic_settings WHERE key = 'clinic_name'").get() as any)?.value || 'Clinique';
+      const totalPaid = (db.prepare('SELECT COALESCE(SUM(montant),0) as t FROM paiements WHERE facture_id = ?').get(paiement.facture_id) as any).t || 0;
+      const soldeApres = Math.max(Number(paiement.montant_total_net || 0) - Number(totalPaid), 0);
+
+      const html = `<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<style>
+  body{font-family:monospace;font-size:12px;max-width:320px;margin:0 auto;padding:16px}
+  .center{text-align:center}.sep{border-top:1px dashed #000;margin:8px 0}
+  .row{display:flex;justify-content:space-between}.bold{font-weight:bold}
+  @media print{button{display:none}}
+</style></head><body>
+<div class="center bold">${clinicName}</div>
+<div class="center">--- REÇU DE PAIEMENT ---</div>
+<div class="sep"></div>
+<div class="row"><span>Reçu n°</span><span>PAY-${paiement.id}</span></div>
+<div class="row"><span>Date</span><span>${new Date(paiement.date_paiement).toLocaleString('fr-FR')}</span></div>
+<div class="row"><span>Patient</span><span>${paiement.patient_nom} ${paiement.patient_prenom || ''}</span></div>
+<div class="row"><span>Facture</span><span>${paiement.code_facture || `FAC-${paiement.facture_id}`}</span></div>
+${paiement.code_visite ? `<div class="row"><span>Visite</span><span>${paiement.code_visite}</span></div>` : ''}
+<div class="sep"></div>
+<div class="row bold"><span>Montant encaissé</span><span>${Number(paiement.montant).toLocaleString('fr-FR')} Ar</span></div>
+<div class="row"><span>Mode</span><span>${paiement.mode_paiement === 'mobile_money' ? 'Mobile money' : 'Espèces'}</span></div>
+${paiement.reference_paiement ? `<div class="row"><span>Référence</span><span>${paiement.reference_paiement}</span></div>` : ''}
+${paiement.code_recu ? `<div class="row"><span>N° reçu</span><span>${paiement.code_recu}</span></div>` : ''}
+<div class="sep"></div>
+<div class="row"><span>Solde restant</span><span>${soldeApres.toLocaleString('fr-FR')} Ar</span></div>
+<div class="sep"></div>
+<div class="center">Merci de votre confiance</div>
+<button onclick="window.print()">🖨 Imprimer</button>
+</body></html>`;
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.send(html);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/caisse/cloture', (req, res) => {
+    try {
+      const date = (req.query.date as string) || new Date().toISOString().slice(0, 10);
+
+      const enc = db.prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN mode_paiement = 'especes' THEN montant ELSE 0 END), 0) as total_especes,
+          COALESCE(SUM(CASE WHEN mode_paiement = 'mobile_money' THEN montant ELSE 0 END), 0) as total_mobile_money,
+          COALESCE(SUM(montant), 0) as total_encaisse
+        FROM paiements
+        WHERE DATE(date_paiement) = ?
+      `).get(date) as any;
+
+      const fac = db.prepare(`
+        SELECT
+          COUNT(CASE WHEN statut = 'payee' THEN 1 END) as nb_payees,
+          COUNT(CASE WHEN statut = 'partiellement_payee' THEN 1 END) as nb_partielles,
+          COUNT(CASE WHEN statut IN ('brouillon','validee') THEN 1 END) as nb_en_attente,
+          COALESCE(SUM(remise), 0) as total_remises
+        FROM factures
+        WHERE DATE(date_facture) = ?
+      `).get(date) as any;
+
+      const cloture = db.prepare(`
+        SELECT performed_at, performed_by FROM audit_logs
+        WHERE table_name = 'caisse_cloture' AND DATE(performed_at) = ?
+        ORDER BY performed_at DESC LIMIT 1
+      `).get(date) as any;
+
+      res.json({
+        date,
+        total_especes: Number(enc.total_especes),
+        total_mobile_money: Number(enc.total_mobile_money),
+        total_encaisse: Number(enc.total_encaisse),
+        total_remises: Number(fac.total_remises),
+        nb_factures_payees: Number(fac.nb_payees),
+        nb_factures_partielles: Number(fac.nb_partielles),
+        nb_factures_en_attente: Number(fac.nb_en_attente),
+        cloture_at: cloture?.performed_at || null,
+        cloture_par: cloture?.performed_by || null,
+      });
+    } catch (e: any) {
+      res.status(500).json({ error: 'DB_ERROR' });
+    }
+  });
+
+  app.post('/api/caisse/cloture', (req, res) => {
+    const operator = requireRoles(req, res, ['caissier', 'superviseur', 'admin']);
+    if (!operator) return;
+    try {
+      const date = (req.body.date as string) || new Date().toISOString().slice(0, 10);
+      const existing = db.prepare(
+        "SELECT id FROM audit_logs WHERE table_name = 'caisse_cloture' AND DATE(performed_at) = ?"
+      ).get(date);
+      if (existing) return res.status(400).json({ error: 'ALREADY_CLOSED' });
+
+      logAudit('caisse_cloture', 0, 'CREATE', null, { date }, 'CAISSE_CLOTURE', operator.id);
+      res.json({ success: true });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
