@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Banknote, Landmark, ReceiptText, Search, Smartphone } from 'lucide-react';
+import { AlertTriangle, Banknote, Landmark, ReceiptText, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '../components/ui/PageHeader';
 import { WorkspacePanel } from '../components/ui/WorkspacePanel';
@@ -63,7 +63,6 @@ export const Billing = () => {
     mode_paiement: 'especes' as 'especes' | 'mobile_money',
     reference_paiement: '',
     code_recu: '',
-    notes: '',
   });
   const [annulMotif, setAnnulMotif] = useState('');
 
@@ -166,7 +165,7 @@ export const Billing = () => {
     }),
     onSuccess: async () => {
       toast.success('Paiement enregistré');
-      setPayForm(p => ({ ...p, montant: 0, reference_paiement: '', code_recu: '', notes: '' }));
+      setPayForm(p => ({ ...p, montant: 0, reference_paiement: '', code_recu: '' }));
       await invalidateAll();
     },
     onError: (e: any) => {
@@ -461,7 +460,7 @@ export const Billing = () => {
                       <label className="grid gap-1 text-sm">
                         <span className="text-[11px] text-text-secondary">Montant (Ar)</span>
                         <input
-                          type="number" min={0} step="1"
+                          type="number" min={1} step="1"
                           className="rounded-lg border border-brand-border bg-brand-bg px-3 py-2"
                           value={payForm.montant}
                           onChange={e => setPayForm(c => ({ ...c, montant: Number(e.target.value) }))}
