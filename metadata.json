@@ -1,0 +1,6 @@
+{
+  "name": "Gestion Clinic",
+  "description": "Système complet de gestion de clinique avec suivi des patients, actes médicaux, stock de médicaments et facturation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

@@ -1,0 +1,660 @@
+/**
+ * CONFIGURATION DU THEME & VARIABLES (Tailwind v4)
+ */
+@import "tailwindcss";
+
+@theme {
+  --color-brand-bg: var(--bg-primary);
+  --color-brand-sidebar: var(--bg-sidebar);
+  --color-brand-accent: #00f2ff; /* Cyan Neon */
+  --color-brand-border: var(--border-color);
+  
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@keyframes rainbow-border {
+  0% { border-color: #3b82f6; box-shadow: 0 0 10px rgba(59, 130, 246, 0.2); }
+  33% { border-color: #00f2ff; box-shadow: 0 0 10px rgba(0, 242, 255, 0.2); }
+  66% { border-color: #10b981; box-shadow: 0 0 10px rgba(16, 185, 129, 0.2); }
+  100% { border-color: #3b82f6; box-shadow: 0 0 10px rgba(59, 130, 246, 0.2); }
+}
+
+.google-ai-border {
+  animation: rainbow-border 6s linear infinite;
+}
+
+:root {
+  /* LIGHT MODE (Soft Pro) */
+  --bg-primary: #f8fafc;
+  --bg-secondary: #ffffff;
+  --bg-sidebar: #f1f5f9;
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --border-color: #e2e8f0;
+  --accent-glow: rgba(0, 242, 255, 0.2);
+}
+
+.dark {
+  /* DARK MODE (Futuristic Pro) */
+  --bg-primary: #020617;
+  --bg-secondary: #0b1120;
+  --bg-sidebar: #070a13;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --border-color: #1e293b;
+  --accent-glow: rgba(0, 242, 255, 0.15);
+}
+
+@layer base {
+  body {
+    @apply bg-brand-bg text-[var(--text-primary)] transition-colors duration-300 overflow-hidden;
+    font-size: 13px; /* Densité 1366px */
+  }
+
+  /* Scrollbar technique */
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-blue-500/20 rounded-full hover:bg-blue-500/40 transition-all;
+  }
+}
+
+/* Effets premium */
+.glass-effect {
+  @apply backdrop-blur-md bg-white/5 border border-white/10;
+}
+
+.neon-glow {
+  box-shadow: 0 0 15px var(--accent-glow);
+}
+
+.high-density-table th {
+  @apply py-1 px-1.5 text-[10px] uppercase tracking-wider font-bold text-slate-500;
+}
+
+.high-density-table td {
+  @apply py-1 px-1.5 text-xs border-b border-blue-500/5;
+}
+
+/* LED Border Effect (Google AI Studio Style) */
+@keyframes border-rotate {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+.led-border-wrapper {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+}
+
+.led-border-animation {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 200%; /* Large enough to cover wide containers */
+  aspect-ratio: 1 / 1;
+  background: conic-gradient(
+    from 0deg,
+    #ff0000 0deg,
+    #ffff00 60deg,
+    #00ff00 120deg,
+    #00ffff 180deg,
+    #0000ff 240deg,
+    #ff00ff 300deg,
+    #ff0000 360deg
+  );
+  filter: blur(2px);
+  animation: border-rotate 2.2s linear infinite;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.led-border-wrapper:hover .led-border-animation {
+  opacity: 1;
+}
+
+.led-border-wrapper.is-active .led-border-animation {
+  opacity: 0.85;
+}
+
+.led-border-inner {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  background: var(--bg-secondary); /* Opaque background to block LED bleed */
+  margin: 1px;
+  border-radius: inherit;
+}
+
+/* Ligne menu → sous-menu : même principe LED que les cartes dashboard (.led-border-animation) */
+.sidebar-tree-line-led {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 0;
+  background: rgba(0, 242, 255, 0.12);
+}
+.sidebar-tree-line-led::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 200%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%);
+  background: conic-gradient(
+    from 0deg,
+    #ff0000 0deg,
+    #ffff00 60deg,
+    #00ff00 120deg,
+    #00ffff 180deg,
+    #0000ff 240deg,
+    #ff00ff 300deg,
+    #ff0000 360deg
+  );
+  filter: blur(2px);
+  animation: border-rotate 2.2s linear infinite;
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.32, 1);
+  pointer-events: none;
+}
+.sidebar-menu-section:hover .sidebar-tree-line-led::before {
+  opacity: 1;
+}
+
+/* Furtif lumineux : mouvement du haut vers le bas (ligne connecteur) */
+.sidebar-tree-line-led::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 6px;
+  height: 28%;
+  min-height: 10px;
+  margin-left: -3px;
+  top: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 242, 255, 0) 0%,
+    rgba(0, 242, 255, 0.45) 45%,
+    rgba(0, 242, 255, 0.9) 50%,
+    rgba(0, 242, 255, 0.45) 55%,
+    rgba(0, 242, 255, 0) 100%
+  );
+  /* Même filtre au repos / survol : interpolation fluide (évite le « pop » en changeant filter) */
+  filter: blur(0.5px) drop-shadow(0 0 3px rgba(0, 242, 255, 0.3));
+  border-radius: 2px;
+  transform: translateY(-100%);
+  /* Puis sens inverse : haut → bas, puis bas → haut */
+  animation: sidebar-line-sweep-tb 2.4s ease-in-out infinite alternate;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.72;
+  will-change: opacity;
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.32, 1);
+}
+.sidebar-menu-section:hover .sidebar-tree-line-led::after {
+  opacity: 0.98;
+}
+@keyframes sidebar-line-sweep-tb {
+  0% {
+    top: 0;
+    transform: translateY(-100%);
+  }
+  100% {
+    top: 100%;
+    transform: translateY(0);
+  }
+}
+
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-33.33%); }
+}
+
+.animate-marquee {
+  display: inline-block;
+  white-space: nowrap;
+  animation: marquee 15s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Résumé consultation — impression */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .consultation-print-root,
+  .consultation-print-root * {
+    visibility: visible;
+  }
+  .consultation-print-root {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #fff;
+    color: #111;
+    padding: 1.5rem;
+  }
+}
+
+/* DanpheEMR overrides removed — use brand-* tokens throughout */
+.danphe-consultations-DISABLED {
+  --danphe-bg: #f6f6f6;
+  --danphe-panel: #ffffff;
+  --danphe-panel-soft: #f7f9fb;
+  --danphe-line: #d7dce2;
+  --danphe-text: #252b33;
+  --danphe-muted: #5d6875;
+  --danphe-blue: #3598dc;
+  --danphe-teal: #006687;
+  --danphe-green: #26a69a;
+  --danphe-dark: #374150;
+  --danphe-yellow: #f3c200;
+  color: var(--danphe-text);
+  background: var(--danphe-bg);
+  padding: 8px 10px 14px;
+  font-family: "Open Sans", "Inter", Arial, sans-serif;
+  font-size: 12px;
+}
+
+.danphe-consultations .google-ai-border {
+  animation: none;
+  box-shadow: none;
+}
+
+.danphe-consultations > header {
+  min-height: 46px;
+  border: 0 !important;
+  border-bottom: 1px solid #cfd6dd !important;
+  border-radius: 0 !important;
+  background: #fff !important;
+  padding: 8px 10px !important;
+}
+
+.danphe-consultations > header h1 {
+  color: #000;
+  font-size: 20px;
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.danphe-consultations > header h1 span,
+.danphe-consultations [class*="radial-gradient"],
+.danphe-consultations .animate-pulse:not(.consultation-print-root *) {
+  animation: none;
+}
+
+.danphe-consultations > header p {
+  color: var(--danphe-muted);
+  font-family: "Open Sans", Arial, sans-serif;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.danphe-consultations button,
+.danphe-dialog button {
+  border-radius: 2px !important;
+}
+
+.danphe-consultations button:not(:disabled),
+.danphe-dialog button:not(:disabled) {
+  cursor: pointer;
+}
+
+.danphe-consultations .bg-brand-secondary,
+.danphe-consultations .bg-brand-secondary\/20,
+.danphe-consultations .bg-brand-secondary\/30,
+.danphe-consultations .bg-brand-secondary\/50,
+.danphe-consultations .bg-brand-bg\/20,
+.danphe-consultations .bg-brand-bg\/30,
+.danphe-consultations .bg-brand-bg\/40,
+.danphe-consultations .bg-brand-bg\/50,
+.danphe-consultations .bg-brand-bg\/60,
+.danphe-consultations .bg-brand-bg\/70,
+.danphe-consultations .bg-brand-sidebar\/50 {
+  background-color: var(--danphe-panel) !important;
+}
+
+.danphe-consultations .text-text-primary,
+.danphe-dialog .text-text-primary {
+  color: var(--danphe-text) !important;
+}
+
+.danphe-consultations .text-text-secondary,
+.danphe-dialog .text-text-secondary {
+  color: var(--danphe-muted) !important;
+}
+
+.danphe-consultations .text-brand-accent,
+.danphe-dialog .text-brand-accent {
+  color: var(--danphe-blue) !important;
+}
+
+.danphe-consultations .border-brand-border,
+.danphe-consultations .border-brand-border\/10,
+.danphe-consultations .border-brand-border\/40,
+.danphe-consultations .border-brand-border\/50,
+.danphe-consultations .border-brand-border\/60,
+.danphe-dialog .border-brand-border {
+  border-color: var(--danphe-line) !important;
+}
+
+.danphe-consultations .rounded-lg,
+.danphe-consultations .rounded-xl,
+.danphe-consultations .rounded-2xl,
+.danphe-dialog.rounded-xl {
+  border-radius: 2px !important;
+}
+
+.danphe-consultations > .grid.md\:grid-cols-4 > div {
+  border: 1px solid var(--danphe-line) !important;
+  border-left: 4px solid var(--danphe-blue) !important;
+  background: #fff !important;
+  box-shadow: none !important;
+}
+
+.danphe-consultations > .grid.md\:grid-cols-4 span {
+  color: #555;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.danphe-consultations > .grid.md\:grid-cols-4 .text-xl {
+  color: var(--danphe-blue);
+  font-size: 20px;
+}
+
+.danphe-consultations input,
+.danphe-consultations select,
+.danphe-consultations textarea,
+.danphe-dialog input,
+.danphe-dialog select,
+.danphe-dialog textarea {
+  min-height: 30px;
+  border: 1px solid #c2cad8 !important;
+  border-radius: 0 !important;
+  background: #fff !important;
+  color: #333 !important;
+  font-size: 12px !important;
+  line-height: 1.4;
+  box-shadow: none !important;
+}
+
+.danphe-consultations textarea,
+.danphe-dialog textarea {
+  min-height: 74px;
+}
+
+.danphe-consultations input:focus,
+.danphe-consultations select:focus,
+.danphe-consultations textarea:focus,
+.danphe-dialog input:focus,
+.danphe-dialog select:focus,
+.danphe-dialog textarea:focus {
+  border-color: var(--danphe-blue) !important;
+  outline: 0;
+}
+
+.danphe-consultations label span,
+.danphe-dialog label span {
+  color: #333 !important;
+  font-weight: 600;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+
+.danphe-consultations section,
+.danphe-consultations .consultation-file-grid > div,
+.danphe-consultations .consultation-file-grid + div {
+  box-shadow: none !important;
+}
+
+.danphe-consultations section,
+.danphe-dialog section {
+  border: 1px solid var(--danphe-line) !important;
+  background: var(--danphe-panel) !important;
+  padding: 12px !important;
+}
+
+.danphe-consultations section h3,
+.danphe-dialog section h3,
+.danphe-consultations .cstm-add-heading {
+  margin: 0 0 8px;
+  border-bottom: 1px solid #e5e5e5;
+  color: #000 !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+
+.danphe-consultations section h3::before,
+.danphe-dialog section h3::before {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 16px;
+  margin-right: 7px;
+  vertical-align: -2px;
+  background: var(--danphe-blue);
+}
+
+.danphe-consultations .consultation-file-grid {
+  gap: 10px !important;
+  padding: 10px !important;
+}
+
+.danphe-consultations .relative.flex.min-h-\[420px\] {
+  border: 1px solid var(--danphe-line) !important;
+  border-radius: 0 !important;
+  background: var(--danphe-bg) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+.danphe-consultations .relative.z-10.border-b,
+.danphe-consultations .relative.z-10.flex.flex-wrap {
+  background: #f2f5f8 !important;
+  border-color: var(--danphe-line) !important;
+}
+
+.danphe-consultations .relative.z-10.border-b .font-mono,
+.danphe-consultations .relative.z-10.flex.flex-wrap .font-black {
+  color: #000 !important;
+  font-family: "Open Sans", Arial, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.danphe-consultations .consultation-file-grid > div:first-child {
+  border: 1px solid var(--danphe-line) !important;
+  background: #fff !important;
+}
+
+.danphe-consultations .consultation-file-grid > div:first-child::before {
+  content: "Patient Queue";
+  display: block;
+  padding: 8px 10px;
+  background: var(--danphe-teal);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.danphe-consultations .consultation-file-grid > div:nth-child(2) {
+  border: 1px solid var(--danphe-line) !important;
+  background: #fff !important;
+  padding: 12px !important;
+}
+
+.danphe-consultations .group.w-full {
+  border-left-width: 0 !important;
+  border-bottom: 1px solid #e7ecf1 !important;
+  background: #fff !important;
+  font-family: "Open Sans", Arial, sans-serif !important;
+}
+
+.danphe-consultations .group.w-full:hover,
+.danphe-consultations .group.w-full.bg-brand-accent\/10 {
+  background: #eef7fc !important;
+}
+
+.danphe-consultations .group.w-full p:first-child {
+  color: #1f5f8b !important;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+.danphe-consultations .group.w-full p:last-child {
+  color: #666 !important;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.danphe-consultations table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  color: #333;
+  font-family: "Open Sans", Arial, sans-serif;
+}
+
+.danphe-consultations thead tr {
+  border: 0 !important;
+  background: var(--danphe-teal) !important;
+}
+
+.danphe-consultations th {
+  border: 1px solid #0d789a !important;
+  color: #fff !important;
+  font-size: 12px !important;
+  font-style: normal !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  padding: 8px !important;
+  text-transform: none !important;
+}
+
+.danphe-consultations td {
+  border: 1px solid #e5e5e5 !important;
+  color: #333 !important;
+  font-size: 12px !important;
+  padding: 7px 8px !important;
+}
+
+.danphe-consultations tbody tr:hover {
+  background: #eef7fc !important;
+}
+
+.danphe-consultations .inline-flex.rounded-full {
+  border-radius: 2px !important;
+  border-color: #b9d8ec !important;
+  background: #eaf6fd !important;
+  color: #2676a6 !important;
+  font-size: 11px !important;
+  font-weight: 600;
+  padding: 2px 6px !important;
+}
+
+.danphe-consultations .text-rose-300,
+.danphe-consultations .text-rose-500,
+.danphe-dialog .text-rose-300,
+.danphe-dialog .text-rose-500 {
+  color: #d05454 !important;
+}
+
+.danphe-consultations .text-amber-300,
+.danphe-consultations .text-amber-400,
+.danphe-dialog .text-amber-300,
+.danphe-dialog .text-amber-400 {
+  color: #d59100 !important;
+}
+
+.danphe-consultations .text-emerald-300,
+.danphe-consultations .text-emerald-400,
+.danphe-dialog .text-emerald-300,
+.danphe-dialog .text-emerald-400 {
+  color: #168c64 !important;
+}
+
+.danphe-consultations button.bg-blue-600,
+.danphe-dialog button.bg-blue-600 {
+  border-color: #2f88c6 !important;
+  background: var(--danphe-blue) !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+
+.danphe-consultations button.bg-brand-secondary,
+.danphe-consultations button.bg-transparent,
+.danphe-dialog button.bg-brand-secondary,
+.danphe-dialog button.bg-transparent {
+  border: 1px solid #adbac7 !important;
+  background: #fff !important;
+  color: #333 !important;
+  box-shadow: none !important;
+}
+
+.danphe-consultations button.bg-brand-secondary:hover,
+.danphe-dialog button.bg-brand-secondary:hover {
+  background: #f2f5f8 !important;
+  color: #111 !important;
+}
+
+.danphe-consultations button.bg-rose-500\/10,
+.danphe-dialog button.bg-rose-500\/10 {
+  border-color: #d84a38 !important;
+  background: #d84a38 !important;
+  color: #fff !important;
+}
+
+.danphe-consultations a {
+  border-radius: 2px !important;
+  color: #337ab7 !important;
+}
+
+.danphe-dialog {
+  border-radius: 2px !important;
+  border: 1px solid #8d9baa !important;
+  background: #fff !important;
+  color: #333 !important;
+}
+
+.danphe-dialog > div:first-child {
+  background: var(--danphe-teal) !important;
+  color: #fff !important;
+}
+
+.danphe-dialog h2 {
+  color: #fff !important;
+  font-size: 16px !important;
+}
+
+.danphe-dialog > div:first-child button {
+  color: #fff !important;
+}

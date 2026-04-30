@@ -44,7 +44,7 @@ export const VueStock = ({ medicaments, stockFilter, selMed, onMed }: Props) => 
   );
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col h-full bg-brand-bg/30">
       {/* Métriques */}
       <div className="flex shrink-0 gap-2 border-b border-brand-border p-3">
         <MetricCard icon={Package} label="En stock" value={nbOk} tone="emerald" />
@@ -63,7 +63,7 @@ export const VueStock = ({ medicaments, stockFilter, selMed, onMed }: Props) => 
       </div>
 
       {/* Lignes */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border hover:scrollbar-thumb-brand-accent/50">
         {filtered.map((m) => {
           const statut = getStatut(m);
           const stock = m.stock_disponible ?? m.stock_actuel ?? 0;

@@ -1,0 +1,37 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# SQLite database files
+*.db
+*.db-shm
+*.db-wal
+
+# Claude Code session data
+.claude/
+
+# Temp / scratch
+scratch/
+
+# Firebase config (contient des clés API)
+firebase-applet-config.json
+firebase-blueprint.json
+firestore.rules
+
+# Données d'import (CSV, fichiers de données)
+imports/
+
+# Sous-projets séparés
+backend/
+frontend/
+
+# Archives (code legacy)
+Archives/
+
+# OS
+Thumbs.db

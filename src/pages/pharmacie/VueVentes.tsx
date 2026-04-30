@@ -43,7 +43,7 @@ export const VueVentes = ({ date, selMed, onMed }: Props) => {
   const alertes = rows.filter((r) => r.restant <= 1).length;
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col h-full bg-brand-bg/30">
       {/* Métriques */}
       <div className="flex shrink-0 gap-2 border-b border-brand-border p-3">
         <MetricCard icon={DollarSign} label="Total vendu jour" value={ar(totalMontant)} tone="cyan" />
@@ -62,7 +62,7 @@ export const VueVentes = ({ date, selMed, onMed }: Props) => {
       </div>
 
       {/* Lignes */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto scrollbar-thin scrollbar-track-transparent scrollbar-thumb-brand-border hover:scrollbar-thumb-brand-accent/50">
         {isLoading && (
           <div className="flex h-full items-center justify-center font-mono text-[10px] text-text-secondary">
             Chargement…

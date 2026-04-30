@@ -133,8 +133,8 @@ export const LeftSidebar = ({
 
   // Onglet ventes
   return (
-    <div className="flex w-48 shrink-0 flex-col border-r border-brand-border bg-brand-secondary">
-      <div className="border-b border-brand-border p-3">
+    <div className="flex w-48 shrink-0 flex-col border-r border-brand-border bg-brand-secondary min-h-0 h-full">
+      <div className="shrink-0 border-b border-brand-border p-3">
         <div className="mb-2 font-mono text-[8px] uppercase tracking-widest text-brand-accent">
           Navigation dates
         </div>
@@ -172,8 +172,8 @@ export const LeftSidebar = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
-        <div className="px-3 py-2 font-mono text-[7px] uppercase tracking-widest text-text-secondary">
+      <div className="flex-1 overflow-y-auto scrollbar-thin scrollbar-track-brand-secondary scrollbar-thumb-brand-border hover:scrollbar-thumb-brand-accent/50">
+        <div className="sticky top-0 bg-brand-secondary px-3 py-2 font-mono text-[7px] uppercase tracking-widest text-text-secondary shadow-sm">
           Journées avec ventes
         </div>
         {dates.map((date) => (
@@ -199,7 +199,7 @@ export const LeftSidebar = ({
         ))}
       </div>
 
-      <div className="border-t border-brand-border p-3">
+      <div className="shrink-0 border-t border-brand-border p-3">
         <div className="font-mono text-[8px] text-text-secondary">↻ source: ventes réelles</div>
       </div>
     </div>

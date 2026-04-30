@@ -18,19 +18,12 @@ import { cn } from '../../lib/utils';
 import { useQuery } from '@tanstack/react-query';
 import { clinicApi } from '../../services/api.service';
 
-const PHARMA_TABS = [
-  { key: 'ventes', label: '💊 Ventes' },
-  { key: 'stock',  label: '📦 Stock' },
-  { key: 'achats', label: '🛒 Achats' },
-] as const;
-
 export const Topbar = () => {
   const { theme, toggleTheme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const isPharmacie = location.pathname === '/pharmacie';
-  const activeTab = searchParams.get('tab') ?? 'ventes';
+
 
   const { data: medicaments = [] } = useQuery({
     queryKey: ['medicaments'],
@@ -67,55 +60,21 @@ export const Topbar = () => {
   return (
     <header className="glass-effect sticky top-0 z-30 flex h-12 items-center justify-between border-b border-brand-border px-4 transition-colors md:px-6">
 
-      {/* Gauche : recherche OU titre+onglets pharmacie */}
+      {/* Gauche : recherche */}
       <div className="flex min-w-0 flex-1 items-center gap-4">
-        {isPharmacie ? (
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <Pill className="h-4 w-4 text-brand-accent" />
-              <div>
-                <div className="text-sm font-bold uppercase leading-none tracking-tight text-text-primary">
-                  PHARMACIE
-                </div>
-                <div className="font-mono text-[7px] uppercase tracking-widest text-text-secondary">
-                  Médicaments · Stock · Ventes
-                </div>
-              </div>
-            </div>
-            <div className="h-6 w-px bg-brand-border" />
-            <div className="flex">
-              {PHARMA_TABS.map(({ key, label }) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setSearchParams({ tab: key })}
-                  className={cn(
-                    'flex items-center gap-1.5 border-b-2 px-3 py-3 font-mono text-[9px] font-bold uppercase tracking-widest transition-all',
-                    activeTab === key
-                      ? 'border-brand-accent text-brand-accent'
-                      : 'border-transparent text-text-secondary hover:text-text-primary'
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+        <div className="group relative w-full max-w-md">
+          <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary transition-colors group-focus-within:text-brand-accent" />
+          <input
+            type="text"
+            placeholder={t('search_placeholder')}
+            className="w-full rounded-lg border border-brand-border bg-brand-bg/50 py-1.5 pl-9 pr-4 text-[11px] font-medium text-text-primary transition-all placeholder:font-mono placeholder:text-[10px] placeholder:uppercase focus:border-brand-accent/50 focus:outline-none"
+          />
+          <div className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 gap-1">
+            <span className="rounded border border-brand-accent/20 bg-brand-accent/10 px-1 font-mono text-[8px] uppercase text-brand-accent">
+              AI_Search
+            </span>
           </div>
-        ) : (
-          <div className="group relative w-full max-w-md">
-            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary transition-colors group-focus-within:text-brand-accent" />
-            <input
-              type="text"
-              placeholder={t('search_placeholder')}
-              className="w-full rounded-lg border border-brand-border bg-brand-bg/50 py-1.5 pl-9 pr-4 text-[11px] font-medium text-text-primary transition-all placeholder:font-mono placeholder:text-[10px] placeholder:uppercase focus:border-brand-accent/50 focus:outline-none"
-            />
-            <div className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 gap-1">
-              <span className="rounded border border-brand-accent/20 bg-brand-accent/10 px-1 font-mono text-[8px] uppercase text-brand-accent">
-                AI_Search
-              </span>
-            </div>
-          </div>
-        )}
+        </div>
       </div>
 
       {/* Centre : compteurs système */}
@@ -140,16 +99,7 @@ export const Topbar = () => {
       {/* Droite : actions */}
       <div className="flex items-center gap-2 sm:gap-3 md:gap-4">
 
-        {isPharmacie && (
-          <div className="hidden items-center gap-2 md:flex">
-            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-brand-border bg-brand-bg/50 px-3 py-1 font-mono text-[9px] font-bold uppercase text-text-secondary transition-colors hover:border-brand-accent/40 hover:text-brand-accent">
-              🖨 Rapport
-            </button>
-            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg border border-brand-accent bg-brand-accent/10 px-3 py-1 font-mono text-[9px] font-bold uppercase text-brand-accent transition-all hover:shadow-[0_0_12px_rgba(0,242,255,0.2)]">
-              + Action
-            </button>
-          </div>
-        )}
+
 
         {/* Infos opérateur */}
         <div className="hidden items-center gap-3 border-r border-brand-border pr-4 lg:flex">
