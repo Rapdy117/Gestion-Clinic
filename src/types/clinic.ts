@@ -452,7 +452,7 @@ export type PrescriptionStatut =
 
 export interface Prescription {
   id: number;
-  consultation_id?: number | null;
+  consultation_id: number;
   visit_id?: number | null;
   patient_id: number;
   patient_nom: string;
@@ -473,6 +473,8 @@ export interface Prescription {
   /** Allergies / intolérances saisies sur l’ordonnance (rappel sécurité, type Danphe + e-Rx) */
   allergies_snapshot?: string | null;
   date_prescription: string;
+  date_debut?: string | null;
+  date_fin?: string | null;
   created_at: string;
   updated_at: string;
   nb_lignes?: number;
@@ -481,8 +483,10 @@ export interface Prescription {
 export interface PrescriptionItem {
   id: number;
   prescription_id: number;
-  medicament_id: number;
-  medicament_nom: string;
+  medicament_id?: number | null;
+  medicament_nom?: string | null;
+  acte_id?: number | null;
+  acte_nom?: string | null;
   equivalence_medicament_id?: number | null;
   equivalence_medicament_nom?: string | null;
   quantite: number;
@@ -496,6 +500,7 @@ export interface PrescriptionItem {
   dose_max_journaliere?: string | null;
   substitution_autorisee?: number;
   statut_ligne?: 'active' | 'stopped' | 'dispensed' | 'annulee';
+  planification?: string | null;
   annulation_motif?: string | null;
   equivalence_motif?: string | null;
   instructions?: string | null;
@@ -670,7 +675,7 @@ export interface Invoice {
 export interface InvoiceItem {
   id: number;
   facture_id: number;
-  type_ligne: 'acte' | 'medicament' | 'manuel';
+  type_ligne: 'acte' | 'medicament' | 'examen' | 'manuel';
   reference_type?: string | null;
   reference_id?: number | null;
   description: string;
@@ -703,6 +708,38 @@ export interface Payment {
 export interface InvoiceDetail extends Invoice {
   items: InvoiceItem[];
   payments: Payment[];
+}
+
+export interface VisitBillingRow {
+  visit_id: number;
+  code_visite?: string;
+  arrival_at: string;
+  departure_at?: string | null;
+  statut_visite: VisitStatus;
+  patient_id: number;
+  patient_nom: string;
+  patient_prenom?: string;
+  facture_id?: number | null;
+  code_facture?: string | null;
+  statut_facture?: Invoice['statut'] | null;
+  montant_total_net: number;
+  montant_paye: number;
+  solde_restant: number;
+  nb_lignes: number;
+  has_alert: boolean;
+}
+
+export interface ClotureCaisse {
+  date: string;
+  total_especes: number;
+  total_mobile_money: number;
+  total_remises: number;
+  total_encaisse: number;
+  nb_factures_payees: number;
+  nb_factures_partielles: number;
+  nb_factures_en_attente: number;
+  cloture_at?: string | null;
+  cloture_par?: number | null;
 }
 
 export interface ClinicNotification {

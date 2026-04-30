@@ -3,6 +3,7 @@ import {
   Acte,
   Appointment,
   ClinicNotification,
+  ClotureCaisse,
   Consultation,
   ConsultationActInput,
   ConsultationDetail,
@@ -29,6 +30,7 @@ import {
   Supplier,
   User,
   Visit,
+  VisitBillingRow,
   VisitDetail,
   ReportStats,
   VenteHistoriqueLigne,
@@ -496,6 +498,36 @@ export const clinicApi = {
   createPayment: async (payload: Partial<Payment>): Promise<number> => {
     const res = await http.post<IdResponse>('/paiements', payload);
     return res.data.id;
+  },
+
+  getVisitsBilling: async (params?: {
+    date?: string;
+    date_from?: string;
+    date_to?: string;
+    q?: string;
+    statut_facture?: string;
+  }): Promise<VisitBillingRow[]> => {
+    const res = await http.get<VisitBillingRow[]>('/visits/billing', {
+      params: params
+        ? (Object.fromEntries(
+            Object.entries(params).filter(([, v]) => v !== undefined && v !== '')
+          ) as Record<string, string>)
+        : undefined,
+    });
+    return res.data;
+  },
+
+  annulerFacture: async (id: number, motif: string): Promise<void> => {
+    await http.put(`/factures/${id}/annuler`, { motif });
+  },
+
+  getClotureCaisse: async (date: string): Promise<ClotureCaisse> => {
+    const res = await http.get<ClotureCaisse>('/caisse/cloture', { params: { date } });
+    return res.data;
+  },
+
+  postClotureCaisse: async (date: string): Promise<void> => {
+    await http.post('/caisse/cloture', { date });
   },
 
   getReportStats: async (params?: { year?: number }): Promise<ReportStats> => {

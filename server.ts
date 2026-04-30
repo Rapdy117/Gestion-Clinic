@@ -352,6 +352,8 @@ async function startServer() {
       valid_until TEXT,
       notes TEXT,
       date_prescription DATETIME DEFAULT CURRENT_TIMESTAMP,
+      date_debut TEXT,
+      date_fin TEXT,
       created_by INTEGER,
       updated_by INTEGER,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -379,6 +381,8 @@ async function startServer() {
       dose_max_journaliere TEXT,
       substitution_autorisee INTEGER DEFAULT 1,
       statut_ligne TEXT CHECK(statut_ligne IN ('active','stopped','dispensed','annulee')) NOT NULL DEFAULT 'active',
+      acte_id INTEGER,
+      planification TEXT,
       equivalence_medicament_id INTEGER,
       annulation_motif TEXT,
       equivalence_motif TEXT,
@@ -673,6 +677,7 @@ async function startServer() {
   addColumnIfNotExists('users', 'display_name', 'TEXT');
   addColumnIfNotExists('users', 'initiales', 'TEXT');
   addColumnIfNotExists('users', 'titre_affiche', 'TEXT');
+  addColumnIfNotExists('audit_logs', 'action_reason', 'TEXT DEFAULT \'User Action\'');
   addColumnIfNotExists('users', 'statut', 'TEXT DEFAULT \'actif\'');
   addColumnIfNotExists('users', 'services_autorises', 'TEXT');
   addColumnIfNotExists('users', 'is_operator', 'INTEGER DEFAULT 1');
@@ -743,6 +748,10 @@ async function startServer() {
   addColumnIfNotExists('prescription_items', 'dose_max_journaliere', 'TEXT');
   addColumnIfNotExists('prescription_items', 'substitution_autorisee', 'INTEGER DEFAULT 1');
   addColumnIfNotExists('prescription_items', 'statut_ligne', 'TEXT DEFAULT \'active\'');
+  addColumnIfNotExists('prescription_items', 'acte_id', 'INTEGER');
+  addColumnIfNotExists('prescription_items', 'planification', 'TEXT');
+  addColumnIfNotExists('prescriptions', 'date_debut', 'TEXT');
+  addColumnIfNotExists('prescriptions', 'date_fin', 'TEXT');
 
   // --- notifications : colonnes requises avant index (anciennes BDD souvent sans `lu`) ---
   const ensureNotificationSchema = () => {
@@ -1025,6 +1034,8 @@ async function startServer() {
       ['contact_phone', ''],
       ['contact_email', ''],
       ['timezone', 'Indian/Antananarivo'],
+      ['frais_admission', '0'],
+      ['forfait_consultation', '0'],
     ];
     const insSt = db.prepare('INSERT OR IGNORE INTO clinic_settings (key, value) VALUES (?, ?)');
     for (const row of defaultClinicSettings) insSt.run(...row);
@@ -1290,6 +1301,120 @@ async function startServer() {
       WHERE id = ?
     `).run(brut, net, factureId);
     return { brut, net };
+  };
+
+  const createVisitInvoice = (visitId: number, patientId: number, operatorId: number): number => {
+    const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+    if (existing) return existing.id;
+
+    return db.transaction(() => {
+      const existingInTx = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+      if (existingInTx) return existingInTx.id;
+
+      const fraisSetting = db.prepare("SELECT value FROM clinic_settings WHERE key = 'frais_admission'").get() as any;
+      const fraisAmount = fraisSetting ? Number(fraisSetting.value) : 0;
+      const codeFac = `FAC-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+
+      const result = db.prepare(`
+        INSERT INTO factures (code_facture, patient_id, visit_id, statut, remise, montant_total_brut, montant_total_net, notes, date_facture, created_by, updated_by)
+        VALUES (?, ?, ?, 'brouillon', 0, 0, 0, ?, CURRENT_TIMESTAMP, ?, ?)
+      `).run(codeFac, patientId, visitId, `Facture visite #${visitId}`, operatorId, operatorId);
+
+      const factureId = Number(result.lastInsertRowid);
+
+      if (fraisAmount > 0) {
+        db.prepare(`
+          INSERT INTO facture_items (facture_id, type_ligne, description, quantite, prix_unitaire, montant_ligne)
+          VALUES (?, 'manuel', 'Frais d''admission', 1, ?, ?)
+        `).run(factureId, fraisAmount, fraisAmount);
+        recalculateInvoiceTotals(factureId);
+      }
+
+      logAudit('factures', factureId, 'CREATE', null, { visit_id: visitId }, 'INVOICE_CREATE_FROM_VISIT', operatorId);
+      return factureId;
+    })();
+  };
+
+  const injectConsultationLines = (consultationId: number, operatorId: number): void => {
+    const consultation = db.prepare('SELECT * FROM consultations WHERE id = ?').get(consultationId) as any;
+    if (!consultation?.visit_id) return;
+
+    db.transaction(() => {
+      const visitId = consultation.visit_id;
+      const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+      const factureId = existing ? existing.id : createVisitInvoice(visitId, consultation.patient_id, operatorId);
+
+      const forfaitSetting = db.prepare("SELECT value FROM clinic_settings WHERE key = 'forfait_consultation'").get() as any;
+      const forfait = forfaitSetting ? Number(forfaitSetting.value) : 0;
+
+      if (forfait > 0) {
+        const forfaitExists = db.prepare(
+          "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'consultation_forfait' AND reference_id = ?"
+        ).get(factureId, consultationId);
+        if (!forfaitExists) {
+          db.prepare(`
+            INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
+            VALUES (?, 'acte', 'consultation_forfait', ?, 'Forfait consultation', 1, ?, ?)
+          `).run(factureId, consultationId, forfait, forfait);
+        }
+      }
+
+      const actes = db.prepare(`
+        SELECT ca.*, a.nom as acte_nom
+        FROM consultation_actes ca
+        JOIN actes a ON a.id = ca.acte_id
+        WHERE ca.consultation_id = ?
+      `).all(consultationId) as any[];
+
+      for (const acte of actes) {
+        const exists = db.prepare(
+          "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'consultation_acte' AND reference_id = ?"
+        ).get(factureId, acte.id);
+        if (!exists) {
+          db.prepare(`
+            INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
+            VALUES (?, 'acte', 'consultation_acte', ?, ?, ?, ?, ?)
+          `).run(factureId, acte.id, acte.acte_nom, acte.quantite, acte.prix_unitaire, acte.montant_total);
+        }
+      }
+
+      recalculateInvoiceTotals(factureId);
+    })();
+  };
+
+  const injectDelivranceLines = (delivranceId: number, operatorId: number): void => {
+    const delivrance = db.prepare('SELECT * FROM delivrances WHERE id = ?').get(delivranceId) as any;
+    if (!delivrance?.visit_id) return;
+
+    db.transaction(() => {
+      const visitId = delivrance.visit_id;
+      const existing = db.prepare('SELECT id FROM factures WHERE visit_id = ?').get(visitId) as any;
+      const factureId = existing ? existing.id : createVisitInvoice(visitId, delivrance.patient_id, operatorId);
+
+      const items = db.prepare(`
+        SELECT di.*, m.nom as medicament_nom, m.prix_vente_defaut
+        FROM delivrance_items di
+        JOIN medicaments m ON m.id = di.medicament_id
+        WHERE di.delivrance_id = ?
+      `).all(delivranceId) as any[];
+
+      for (const item of items) {
+        const exists = db.prepare(
+          "SELECT id FROM facture_items WHERE facture_id = ? AND reference_type = 'delivrance_item' AND reference_id = ?"
+        ).get(factureId, item.id);
+        if (!exists) {
+          const prixUnitaire = Number(item.quantite) > 0
+            ? Number(item.montant_ligne) / Number(item.quantite)
+            : Number(item.prix_vente_defaut || 0);
+          db.prepare(`
+            INSERT INTO facture_items (facture_id, type_ligne, reference_type, reference_id, description, quantite, prix_unitaire, montant_ligne)
+            VALUES (?, 'medicament', 'delivrance_item', ?, ?, ?, ?, ?)
+          `).run(factureId, item.id, item.medicament_nom, item.quantite, prixUnitaire, item.montant_ligne);
+        }
+      }
+
+      recalculateInvoiceTotals(factureId);
+    })();
   };
 
   const buildInvoiceDetail = (factureId: number) => {
@@ -1836,7 +1961,7 @@ async function startServer() {
           COALESCE(m.presentation, m.unite_detail, '') as unite,
           COALESCE(m.prix_labo, m.prix_achat_reference, 0) as prix_labo,
           COALESCE(m.prix_vente_defaut, 0) as prix_cmmi,
-          COALESCE(m.stock_disponible, m.stock_actuel, 0) as restant,
+          COALESCE((SELECT SUM(CASE WHEN sm.type_mouvement = 'entree' THEN sm.quantite_unites_equivalent ELSE -sm.quantite_unites_equivalent END) FROM stock_mouvements sm WHERE sm.medicament_id = m.id), 0) as restant,
           SUM(vi.quantite) as qte_vendu,
           SUM(vi.quantite * vi.prix_unitaire) as montant
         FROM vente_items vi
@@ -2108,6 +2233,8 @@ async function startServer() {
     'contact_phone',
     'contact_email',
     'timezone',
+    'frais_admission',
+    'forfait_consultation',
   ]);
   const defaultClinicSettingsMap: Record<string, string> = {
     clinic_name: 'Gestion Clinic',
@@ -2117,6 +2244,8 @@ async function startServer() {
     contact_phone: '',
     contact_email: '',
     timezone: 'Indian/Antananarivo',
+    frais_admission: '0',
+    forfait_consultation: '0',
   };
 
   app.get('/api/settings', (req, res) => {
@@ -2406,12 +2535,72 @@ async function startServer() {
         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)
       `).run(`VIS-${Date.now()}`, patient_id, mode_entree || 'walk_in', priorite || 'routine', accueil?.id || null, notes || null, operator.id, operator.id);
       const visitId = Number(result.lastInsertRowid);
+      try {
+        createVisitInvoice(visitId, Number(patient_id), operator.id);
+      } catch (invoiceErr: any) {
+        console.error(`[billing] Failed to create invoice for visit ${visitId}:`, invoiceErr?.message);
+      }
       if (accueil?.id) createServiceTicket(visitId, accueil.id, operator.id, null, 'Admission accueil');
       notify('visit', `Nouvelle visite active #${visitId}`, 'visites', visitId, operator.id);
       logAudit('visites', visitId, 'CREATE', null, req.body, 'VISIT_CREATE', operator.id);
       res.json(buildVisitDetail(visitId));
     } catch (e: any) {
       res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/visits/billing', (req, res) => {
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const dateFrom = (req.query.date_from as string) || (req.query.date as string) || today;
+      const dateTo = (req.query.date_to as string) || (req.query.date as string) || today;
+      const q = ((req.query.q as string) || '').trim().toLowerCase();
+      const statutFacture = (req.query.statut_facture as string) || '';
+
+      const rows = db.prepare(`
+        SELECT
+          v.id as visit_id,
+          v.code_visite,
+          v.arrival_at,
+          v.departure_at,
+          v.statut as statut_visite,
+          p.id as patient_id,
+          p.nom as patient_nom,
+          p.prenom as patient_prenom,
+          f.id as facture_id,
+          f.code_facture,
+          f.statut as statut_facture,
+          COALESCE(f.montant_total_net, 0) as montant_total_net,
+          COALESCE((SELECT SUM(pay.montant) FROM paiements pay WHERE pay.facture_id = f.id), 0) as montant_paye,
+          (SELECT COUNT(*) FROM facture_items fi WHERE fi.facture_id = f.id) as nb_lignes
+        FROM visites v
+        JOIN patients p ON p.id = v.patient_id
+        LEFT JOIN factures f ON f.visit_id = v.id
+        WHERE DATE(v.arrival_at) BETWEEN ? AND ?
+        ORDER BY v.arrival_at DESC
+      `).all(dateFrom, dateTo) as any[];
+
+      let filtered = rows;
+      if (q) {
+        filtered = filtered.filter((r: any) =>
+          (r.code_visite || '').toLowerCase().includes(q) ||
+          (r.patient_nom || '').toLowerCase().includes(q) ||
+          (r.patient_prenom || '').toLowerCase().includes(q) ||
+          (r.code_facture || '').toLowerCase().includes(q)
+        );
+      }
+      if (statutFacture) {
+        filtered = filtered.filter((r: any) => r.statut_facture === statutFacture);
+      }
+
+      res.json(filtered.map((r: any) => ({
+        ...r,
+        solde_restant: Math.max(Number(r.montant_total_net || 0) - Number(r.montant_paye || 0), 0),
+        has_alert: !!r.departure_at && (Number(r.montant_total_net || 0) - Number(r.montant_paye || 0)) > 0,
+      })));
+    } catch (e: any) {
+      console.error(e);
+      res.status(500).json({ error: 'DB_ERROR' });
     }
   });
 
@@ -2805,9 +2994,13 @@ async function startServer() {
     const operator = requireRoles(req, res, ['medecin']);
     if (!operator) return;
     try {
-      const consultation = req.body.consultation_id
-        ? db.prepare('SELECT * FROM consultations WHERE id = ?').get(req.body.consultation_id)
-        : null;
+      if (!req.body.consultation_id) {
+        return res.status(400).json({ error: 'CONSULTATION_REQUIRED' });
+      }
+      const consultation = db.prepare('SELECT * FROM consultations WHERE id = ?').get(req.body.consultation_id);
+      if (!consultation) {
+        return res.status(404).json({ error: 'CONSULTATION_NOT_FOUND' });
+      }
       const patientId = req.body.patient_id || (consultation as any)?.patient_id;
       if (!patientId) return res.status(400).json({ error: 'PATIENT_REQUIRED' });
       const nextStatut = req.body.statut || 'brouillon';
@@ -3595,6 +3788,11 @@ async function startServer() {
       );
       if ((req.body.statut || 'brouillon') === 'validee') {
         applyDeliveryStock(Number(result.lastInsertRowid), operator.id);
+        try {
+          injectDelivranceLines(Number(result.lastInsertRowid), operator.id);
+        } catch (err: any) {
+          console.error(`[billing] injectDelivranceLines failed for new delivrance:`, err?.message);
+        }
       }
       logAudit('delivrances', Number(result.lastInsertRowid), 'CREATE', null, req.body, 'DELIVERY_CREATE', operator.id);
       res.json({ id: result.lastInsertRowid });
@@ -3658,6 +3856,11 @@ async function startServer() {
       );
       if (old.statut !== 'validee' && newStatus === 'validee') {
         applyDeliveryStock(Number(req.params.id), operator.id);
+        try {
+          injectDelivranceLines(Number(req.params.id), operator.id);
+        } catch (err: any) {
+          console.error(`[billing] injectDelivranceLines failed for delivrance ${req.params.id}:`, err?.message);
+        }
       }
       logAudit('delivrances', Number(req.params.id), 'UPDATE', old, req.body, 'DELIVERY_UPDATE', operator.id);
       res.json({ success: true });
@@ -4101,6 +4304,16 @@ async function startServer() {
         id
       );
       
+      // Injection des lignes de facturation si la consultation vient d'être validée
+      const updatedStatus = req.body.statut ?? old.statut;
+      if (old.statut !== 'validee' && updatedStatus === 'validee') {
+        try {
+          injectConsultationLines(Number(req.params.id), operator?.id || 1);
+        } catch (err: any) {
+          console.error(`[billing] injectConsultationLines failed for consultation ${req.params.id}:`, err?.message);
+        }
+      }
+
       logAudit('consultations', Number(id), 'UPDATE', old, req.body, 'CONSULTATION_UPDATE', operator?.id || 1);
       res.json({ success: true });
     } catch (e: any) {
@@ -4306,6 +4519,34 @@ async function startServer() {
     }
   });
 
+  app.put('/api/factures/:id/annuler', (req, res) => {
+    const operator = requireRoles(req, res, ['caissier', 'superviseur', 'admin']);
+    if (!operator) return;
+    try {
+      const facture = db.prepare('SELECT * FROM factures WHERE id = ?').get(req.params.id) as any;
+      if (!facture) return res.status(404).json({ error: 'NOT_FOUND' });
+      if (facture.statut === 'payee') return res.status(400).json({ error: 'ALREADY_PAID' });
+      if (facture.statut === 'annulee') return res.status(400).json({ error: 'ALREADY_CANCELLED' });
+
+      const paid = db.prepare('SELECT COALESCE(SUM(montant),0) as t FROM paiements WHERE facture_id = ?').get(req.params.id) as any;
+      if (Number(paid.t) > 0) return res.status(400).json({ error: 'HAS_PAYMENTS' });
+
+      const motif = String(req.body?.motif || '').trim();
+      if (!motif) return res.status(400).json({ error: 'MOTIF_REQUIRED' });
+
+      db.prepare(`
+        UPDATE factures
+        SET statut = 'annulee', notes = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(`[ANNULÉ] ${motif}`, operator.id, req.params.id);
+
+      logAudit('factures', Number(req.params.id), 'UPDATE', facture, { statut: 'annulee', motif }, 'INVOICE_CANCEL', operator.id);
+      res.json({ success: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   app.put('/api/factures/:id', (req, res) => {
     try {
       const operator = getOperator(req);
@@ -4475,6 +4716,123 @@ async function startServer() {
       logAudit('paiements', Number(result.lastInsertRowid), 'CREATE', null, req.body, 'PAYMENT_CREATE', operator.id);
       notify('payment', `Paiement enregistré sur facture #${req.body.facture_id}`, 'factures', Number(req.body.facture_id), operator.id);
       res.json({ id: result.lastInsertRowid, ...state });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/paiements/:id/recu', (req, res) => {
+    try {
+      const paiement = db.prepare(`
+        SELECT pay.*, f.code_facture, f.montant_total_net, f.statut as facture_statut,
+               p.nom as patient_nom, p.prenom as patient_prenom,
+               v.code_visite
+        FROM paiements pay
+        JOIN factures f ON f.id = pay.facture_id
+        JOIN patients p ON p.id = f.patient_id
+        LEFT JOIN visites v ON v.id = f.visit_id
+        WHERE pay.id = ?
+      `).get(req.params.id) as any;
+
+      if (!paiement) return res.status(404).json({ error: 'NOT_FOUND' });
+
+      const clinicName = (db.prepare("SELECT value FROM clinic_settings WHERE key = 'clinic_name'").get() as any)?.value || 'Clinique';
+      const totalPaid = (db.prepare('SELECT COALESCE(SUM(montant),0) as t FROM paiements WHERE facture_id = ?').get(paiement.facture_id) as any).t || 0;
+      const soldeApres = Math.max(Number(paiement.montant_total_net || 0) - Number(totalPaid), 0);
+
+      const html = `<!DOCTYPE html>
+<html lang="fr"><head><meta charset="UTF-8">
+<style>
+  body{font-family:monospace;font-size:12px;max-width:320px;margin:0 auto;padding:16px}
+  .center{text-align:center}.sep{border-top:1px dashed #000;margin:8px 0}
+  .row{display:flex;justify-content:space-between}.bold{font-weight:bold}
+  @media print{button{display:none}}
+</style></head><body>
+<div class="center bold">${clinicName}</div>
+<div class="center">--- REÇU DE PAIEMENT ---</div>
+<div class="sep"></div>
+<div class="row"><span>Reçu n°</span><span>PAY-${paiement.id}</span></div>
+<div class="row"><span>Date</span><span>${new Date(paiement.date_paiement).toLocaleString('fr-FR')}</span></div>
+<div class="row"><span>Patient</span><span>${paiement.patient_nom} ${paiement.patient_prenom || ''}</span></div>
+<div class="row"><span>Facture</span><span>${paiement.code_facture || `FAC-${paiement.facture_id}`}</span></div>
+${paiement.code_visite ? `<div class="row"><span>Visite</span><span>${paiement.code_visite}</span></div>` : ''}
+<div class="sep"></div>
+<div class="row bold"><span>Montant encaissé</span><span>${Number(paiement.montant).toLocaleString('fr-FR')} Ar</span></div>
+<div class="row"><span>Mode</span><span>${paiement.mode_paiement === 'mobile_money' ? 'Mobile money' : 'Espèces'}</span></div>
+${paiement.reference_paiement ? `<div class="row"><span>Référence</span><span>${paiement.reference_paiement}</span></div>` : ''}
+${paiement.code_recu ? `<div class="row"><span>N° reçu</span><span>${paiement.code_recu}</span></div>` : ''}
+<div class="sep"></div>
+<div class="row"><span>Solde restant</span><span>${soldeApres.toLocaleString('fr-FR')} Ar</span></div>
+<div class="sep"></div>
+<div class="center">Merci de votre confiance</div>
+<button onclick="window.print()">🖨 Imprimer</button>
+</body></html>`;
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.send(html);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.get('/api/caisse/cloture', (req, res) => {
+    try {
+      const date = (req.query.date as string) || new Date().toISOString().slice(0, 10);
+
+      const enc = db.prepare(`
+        SELECT
+          COALESCE(SUM(CASE WHEN mode_paiement = 'especes' THEN montant ELSE 0 END), 0) as total_especes,
+          COALESCE(SUM(CASE WHEN mode_paiement = 'mobile_money' THEN montant ELSE 0 END), 0) as total_mobile_money,
+          COALESCE(SUM(montant), 0) as total_encaisse
+        FROM paiements
+        WHERE DATE(date_paiement) = ?
+      `).get(date) as any;
+
+      const fac = db.prepare(`
+        SELECT
+          COUNT(CASE WHEN statut = 'payee' THEN 1 END) as nb_payees,
+          COUNT(CASE WHEN statut = 'partiellement_payee' THEN 1 END) as nb_partielles,
+          COUNT(CASE WHEN statut IN ('brouillon','validee') THEN 1 END) as nb_en_attente,
+          COALESCE(SUM(remise), 0) as total_remises
+        FROM factures
+        WHERE DATE(date_facture) = ?
+      `).get(date) as any;
+
+      const cloture = db.prepare(`
+        SELECT performed_at, performed_by FROM audit_logs
+        WHERE table_name = 'caisse_cloture' AND DATE(performed_at) = ?
+        ORDER BY performed_at DESC LIMIT 1
+      `).get(date) as any;
+
+      res.json({
+        date,
+        total_especes: Number(enc.total_especes),
+        total_mobile_money: Number(enc.total_mobile_money),
+        total_encaisse: Number(enc.total_encaisse),
+        total_remises: Number(fac.total_remises),
+        nb_factures_payees: Number(fac.nb_payees),
+        nb_factures_partielles: Number(fac.nb_partielles),
+        nb_factures_en_attente: Number(fac.nb_en_attente),
+        cloture_at: cloture?.performed_at || null,
+        cloture_par: cloture?.performed_by || null,
+      });
+    } catch (e: any) {
+      res.status(500).json({ error: 'DB_ERROR' });
+    }
+  });
+
+  app.post('/api/caisse/cloture', (req, res) => {
+    const operator = requireRoles(req, res, ['caissier', 'superviseur', 'admin']);
+    if (!operator) return;
+    try {
+      const date = (req.body.date as string) || new Date().toISOString().slice(0, 10);
+      const existing = db.prepare(
+        "SELECT id FROM audit_logs WHERE table_name = 'caisse_cloture' AND DATE(performed_at) = ?"
+      ).get(date);
+      if (existing) return res.status(400).json({ error: 'ALREADY_CLOSED' });
+
+      logAudit('caisse_cloture', 0, 'CREATE', null, { date }, 'CAISSE_CLOTURE', operator.id);
+      res.json({ success: true });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
